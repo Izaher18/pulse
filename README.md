@@ -154,6 +154,21 @@ windows — rather than by loading a month of checks into the app.
 - [x] **Dashboard** — authenticated CRUD for monitors
 - [x] **Status pages** — public, read-only uptime pages per monitor
 - [x] **CI and deploy** — GitHub Actions test run, deployed to Vercel
+- [x] **Incident alerts** — optional Slack webhook and Resend email when a new incident opens
+
+## Incident alerts
+
+Set any of these in `.env` (all optional; unset means silent):
+
+```bash
+SLACK_WEBHOOK_URL="https://hooks.slack.com/services/..."
+ALERT_EMAIL="you@example.com"
+RESEND_API_KEY="re_..."
+ALERT_EMAIL_FROM="Pulse <alerts@yourdomain.com>"
+```
+
+Alerts fire only when a monitor transitions into a new open incident — not on
+every failed check while one is already open.
 
 ## License
 
