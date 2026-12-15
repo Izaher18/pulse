@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { notifyIncidentOpened } from "@/lib/notify";
 import { pingUrl, type PingResult } from "@/lib/ping";
 
 export type CheckRunSummary = {
@@ -6,6 +7,11 @@ export type CheckRunSummary = {
   ran: number;
   ok: number;
   failed: number;
+};
+
+type RecordCheckResult = {
+  incidentOpened: boolean;
+  cause: string | null;
 };
 
 const CHECK_CONCURRENCY = 5;
@@ -50,8 +56,8 @@ export async function recordCheck(
   monitorId: string,
   result: PingResult,
   checkedAt = new Date(),
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+): Promise<RecordCheckResult> {
+  const outcome = await prisma.$transaction(async (tx) => {
     await tx.check.create({
       data: {
         monitorId,
@@ -68,7 +74,7 @@ export async function recordCheck(
         where: { monitorId, resolvedAt: null },
         data: { resolvedAt: checkedAt },
       });
-      return;
+      return { incidentOpened: false, cause: null };
     }
 
     const open = await tx.incident.findFirst({
@@ -76,15 +82,37 @@ export async function recordCheck(
     });
 
     if (!open) {
+      const cause = result.error ?? `HTTP ${result.statusCode}`;
       await tx.incident.create({
         data: {
           monitorId,
           openedAt: checkedAt,
-          cause: result.error ?? `HTTP ${result.statusCode}`,
+          cause,
         },
       });
+      return { incidentOpened: true, cause };
     }
+
+    return { incidentOpened: false, cause: null };
   });
+
+  if (outcome.incidentOpened && outcome.cause) {
+    const monitor = await prisma.monitor.findUnique({
+      where: { id: monitorId },
+      select: { name: true, url: true },
+    });
+
+    if (monitor) {
+      await notifyIncidentOpened({
+        monitorName: monitor.name,
+        monitorUrl: monitor.url,
+        cause: outcome.cause,
+        openedAt: checkedAt,
+      });
+    }
+  }
+
+  return outcome;
 }
 
 export async function runDueChecks(now = new Date()): Promise<CheckRunSummary> {
